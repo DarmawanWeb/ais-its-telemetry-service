@@ -140,4 +140,27 @@ describe('README Troubleshooting', () => {
       'TELEMETRY_PUBLISH_TIMEOUT_MS',
     );
   });
+
+  it('names every cause of a device that stays never while it delivers', () => {
+    const entries = listItems(
+      item(operations(), '- **Troubleshooting**'),
+      '  ',
+    );
+    const never = flat(item(entries, '- _A device stays `never`'));
+    // `lastReadingAt` counts the readings of the device's current vessel:
+    // conflicts, a move (also one before 0003, whose backfill reads the
+    // current vessel only) and readings stored by 0.1.0 replicas (they write
+    // `last_seen_at` only) all leave it null while `lastSeenAt` is set.
+    for (const cause of [
+      'conflicted with readings of another producer',
+      'moved to another vessel since its last reading',
+      'a move before migration `0003`',
+      'stored by 0.1.0 replicas',
+    ]) {
+      expect(never).toContain(cause);
+    }
+    expect(flat(section(README, '## API'))).toContain(
+      'moving the device to another vessel (`PATCH` `mmsi`) clears it in the same statement, so the device is `never` until its first reading there',
+    );
+  });
 });

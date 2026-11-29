@@ -23,11 +23,23 @@ function envTonnes(maximum: number) {
  */
 export const DEV_MQTT_URL = 'mqtt://localhost:1883';
 
-/** Whether a URL is `scheme://host[:port]` only: no credentials, path, query or fragment. */
+/*
+ * The refinements below also run when `envUrl` refused the value (Zod runs a
+ * refinement after a failed check): a value that is no URL passes them, so
+ * the report shows `Invalid URL` (with every other invalid variable) instead
+ * of `new URL` throwing out of the validation.
+ */
+
+/**
+ * Whether a URL is `scheme://host[:port]` only: a host, no port 0 (devices
+ * cannot connect to it), no credentials, path, query or fragment.
+ */
 function isBareServerUrl(value: string): boolean {
+  if (!URL.canParse(value)) return true;
   const url = new URL(value);
   return (
     url.hostname !== '' &&
+    url.port !== '0' &&
     url.username === '' &&
     url.password === '' &&
     (url.pathname === '' || url.pathname === '/') &&
@@ -36,11 +48,33 @@ function isBareServerUrl(value: string): boolean {
   );
 }
 
+/**
+ * Whether the host of a URL is ASCII: a DNS name (letters, digits, `-`, `_`
+ * and dots), an IPv4 address or an IPv6 address in brackets. `mqtt:` is no
+ * special scheme of the URL standard, so its host gets no IDNA processing: a
+ * non-ASCII name stays percent-encoded (`b%C3%BCcher.example`), which no
+ * device resolves; internationalized names are given in punycode.
+ */
+function hasAsciiHost(value: string): boolean {
+  if (!URL.canParse(value)) return true;
+  const { hostname } = new URL(value);
+  return (
+    hostname === '' ||
+    (hostname.startsWith('[') && hostname.endsWith(']')) ||
+    /^[A-Za-z0-9._-]+$/.test(hostname)
+  );
+}
+
 /** `mqtt://host[:port]` (plain) or `mqtts://host[:port]` (TLS). */
-const MqttBrokerUrlSchema = envUrl(['mqtt', 'mqtts']).refine(isBareServerUrl, {
-  message:
-    'Expected mqtt://host[:port] or mqtts://host[:port], without credentials, path, query or fragment',
-});
+const MqttBrokerUrlSchema = envUrl(['mqtt', 'mqtts'])
+  .refine(isBareServerUrl, {
+    message:
+      'Expected mqtt://host[:port] or mqtts://host[:port] (port 1–65535), without credentials, path, query or fragment',
+  })
+  .refine(hasAsciiHost, {
+    message:
+      'Expected an ASCII host (a DNS name, an IPv4 address or an [IPv6] address); give an internationalized domain name in punycode (xn--…)',
+  });
 
 /**
  * Environment of the service: the platform base variables (spec §4) with this
@@ -73,7 +107,8 @@ export const configSchema = defineConfig({
    * spec §3, §13.4), `mqtt://host[:port]` (default port 1883) or
    * `mqtts://host[:port]` (TLS, default port 8883). Only described to
    * administrators (`GET /telemetry/devices/:id/connection`): the service
-   * receives device messages over `NATS_URL` and never connects to it.
+   * receives device messages over `NATS_URL` and never connects to it. The
+   * host is ASCII (an internationalized domain name in punycode, `xn--…`).
    */
   TELEMETRY_MQTT_URL: MqttBrokerUrlSchema.default(DEV_MQTT_URL),
   /**

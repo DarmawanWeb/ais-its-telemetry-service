@@ -85,18 +85,21 @@ export interface DeviceView extends DeviceWithVessel, ConnectionThresholds {
  *
  * - `inactive` — the device is switched off (its readings are refused),
  *   whatever it delivered before;
- * - `never` — no reading is stored as its own yet (it may have delivered
- *   readings that all conflicted with another producer's);
+ * - `never` — no reading is stored as its own on its current vessel yet (it
+ *   may have delivered readings that all conflicted with another producer's,
+ *   or only on the vessel it was moved from);
  * - `online` — its newest reading is at most `activeWindowMin` old: the
  *   "active" rule of a vessel's telemetry ({@link isTelemetryActive}), so the
  *   readings of an online device keep its vessel's telemetry active;
  * - `idle` — older than that, at most `offlineAfterMin`;
  * - `offline` — older than `offlineAfterMin`.
  *
- * The age is measured like the vessel status (readings slightly ahead of the
- * clock, within the accepted skew, are online). A device that forwards old
- * readings is idle or offline until it delivers current ones; its
- * `lastSeenAt` tells when it last delivered anything.
+ * `lastReadingAt` counts readings on the device's current vessel only: moving
+ * the device to another vessel clears it (`never` until its first reading
+ * there). The age is measured like the vessel status (readings slightly ahead
+ * of the clock, within the accepted skew, are online). A device that forwards
+ * old readings is idle or offline until it delivers current ones; its
+ * `lastSeenAt` tells when it last delivered anything (kept across a move).
  */
 export function deviceConnectionState(
   device: Pick<Device, 'status' | 'lastReadingAt'>,

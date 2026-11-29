@@ -152,7 +152,13 @@ export class DevicesRepository {
     return { rows, total: totals[0]?.total ?? 0 };
   }
 
-  /** Applies `changes` and bumps `updated_at`; `undefined` when no device matched. */
+  /**
+   * Applies `changes` and bumps `updated_at`; `undefined` when no device
+   * matched. Moving the device to another vessel clears `last_reading_at` in
+   * the same statement (the `CASE` reads the stored MMSI): its state then
+   * follows its readings on the new vessel only, `never` until the first one
+   * (`lastSeenAt`, receipt, is kept).
+   */
   async update(
     id: string,
     scope: TenantScope,
@@ -160,7 +166,15 @@ export class DevicesRepository {
   ): Promise<DeviceWithVessel | undefined> {
     const [row] = await this.db
       .update(devices)
-      .set({ ...definedChanges(changes), updatedAt: sql`now()` })
+      .set({
+        ...definedChanges(changes),
+        ...(changes.mmsi === undefined
+          ? {}
+          : {
+              lastReadingAt: sql`CASE WHEN ${devices.mmsi} = ${changes.mmsi} THEN ${devices.lastReadingAt} ELSE NULL END`,
+            }),
+        updatedAt: sql`now()`,
+      })
       .where(and(eq(devices.id, id), scopeCondition(scope)))
       .returning();
     return row === undefined ? undefined : this.withVessel(row);
@@ -178,12 +192,16 @@ export class DevicesRepository {
   /**
    * Records that the device delivered readings at `at`, the newest of them
    * measured at `lastReadingAt` (`null`: none of them is stored as the
-   * device's). Writes when either timestamp advances by more than
+   * device's) and stored on vessel `device.mmsi` (the device's vessel when the
+   * batch was received). Writes when either timestamp advances by more than
    * {@link LAST_SEEN_RESOLUTION_MS} (busy devices do not rewrite the row for
    * every message) and never moves one back (`GREATEST` ignores `NULL`).
+   * `last_reading_at` advances only while the device is still on that vessel:
+   * a batch stored on the previous vessel of a device moved meanwhile
+   * ({@link update}) refreshes `last_seen_at` only.
    */
   async markSeen(
-    id: string,
+    device: Pick<Device, 'id' | 'mmsi'>,
     at: Date,
     lastReadingAt: Date | null,
   ): Promise<void> {
@@ -191,22 +209,25 @@ export class DevicesRepository {
     const readingAdvanced =
       lastReadingAt === null
         ? undefined
-        : or(
-            isNull(devices.lastReadingAt),
-            lt(
-              devices.lastReadingAt,
-              new Date(lastReadingAt.getTime() - LAST_SEEN_RESOLUTION_MS),
+        : and(
+            eq(devices.mmsi, device.mmsi),
+            or(
+              isNull(devices.lastReadingAt),
+              lt(
+                devices.lastReadingAt,
+                new Date(lastReadingAt.getTime() - LAST_SEEN_RESOLUTION_MS),
+              ),
             ),
           );
     await this.db
       .update(devices)
       .set({
         lastSeenAt: sql`GREATEST(${devices.lastSeenAt}, ${at})`,
-        lastReadingAt: sql`GREATEST(${devices.lastReadingAt}, ${lastReadingAt})`,
+        lastReadingAt: sql`CASE WHEN ${devices.mmsi} = ${device.mmsi} THEN GREATEST(${devices.lastReadingAt}, ${lastReadingAt}) ELSE ${devices.lastReadingAt} END`,
       })
       .where(
         and(
-          eq(devices.id, id),
+          eq(devices.id, device.id),
           or(
             isNull(devices.lastSeenAt),
             lt(devices.lastSeenAt, seenBefore),

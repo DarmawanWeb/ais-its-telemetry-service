@@ -140,6 +140,7 @@ export class DevicesService implements OnModuleInit {
         targetId: device.id,
         orgId: device.orgId,
         meta: { mmsi: device.mmsi, kind: device.kind },
+        labels: { targetLabel: device.name },
       },
       principal,
       request,
@@ -250,6 +251,7 @@ export class DevicesService implements OnModuleInit {
         targetId: id,
         orgId: device.orgId,
         meta: { fields },
+        labels: { targetLabel: device.name },
       },
       principal,
       request,
@@ -272,6 +274,7 @@ export class DevicesService implements OnModuleInit {
         targetId: id,
         orgId: deleted.orgId,
         meta: { mmsi: deleted.mmsi },
+        labels: { targetLabel: deleted.name },
       },
       principal,
       request,
@@ -294,14 +297,15 @@ export class DevicesService implements OnModuleInit {
    * Refreshes `lastSeenAt` (receipt) and `lastReadingAt` (the measurement
    * time of the newest reading of the batch now stored as the device's, new
    * or a duplicate; `null` when every reading conflicted) after a batch of
-   * the device was stored.
+   * the device was stored on its vessel `device.mmsi`; `lastReadingAt` only
+   * while the device is still on that vessel.
    */
   async markSeen(
-    id: string,
+    device: Pick<Device, 'id' | 'mmsi'>,
     at: Date,
     lastReadingAt: Date | null,
   ): Promise<void> {
-    await this.repository.markSeen(id, at, lastReadingAt);
+    await this.repository.markSeen(device, at, lastReadingAt);
   }
 
   /** A device visible to the principal, else `404 DEVICE_NOT_FOUND`. */

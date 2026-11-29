@@ -114,9 +114,10 @@ describe('DeviceIngestService', () => {
       // MQTT has no one to answer: conflicting readings are left out, the rest is stored.
       'skip',
     );
-    // Receipt now, measured at the newest reading the store holds for the device.
+    // Receipt now, measured at the newest reading the store holds for the
+    // device, stored on its vessel (lastReadingAt only while it stays there).
     expect(markSeen).toHaveBeenCalledWith(
-      DEVICE_ID,
+      expect.objectContaining({ id: DEVICE_ID, mmsi: 525005223 }),
       NOW,
       new Date(READING.time),
     );
@@ -150,7 +151,7 @@ describe('DeviceIngestService', () => {
       service.handle(SUBJECT, body([READING, { ...READING, time: NOW }])),
     ).resolves.toBe('conflict');
     expect(markSeen).toHaveBeenCalledWith(
-      DEVICE_ID,
+      expect.objectContaining({ id: DEVICE_ID, mmsi: 525005223 }),
       NOW,
       new Date(READING.time),
     );

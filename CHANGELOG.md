@@ -6,6 +6,22 @@ All notable changes to `ais-its-telemetry-service` are documented in this file. 
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-29
+
+Patch release: `@darmawanweb/ais-its-contracts` 0.4.1 and `@darmawanweb/ais-its-nest` 0.3.1 (kit
+UPGRADING 0.3.0 -> 0.3.1). No migration, no API change; 0.2.0 and 0.2.1 replicas can run side by
+side.
+
+### Changed
+
+- Dependencies: contracts `^0.4.1`, kit `^0.3.1` (the lockfile moves both; one copy of contracts).
+- Audit records name their target in `labels.targetLabel` (contracts 0.4.1), so the central audit
+  log keeps the name across later renames and deletions: the device name as the change left it for
+  `device.create` / `.update` (the new name after a rename) / `.delete` (the deleted device's name),
+  and the vessel name of the `FLEET` projection for `fuel_reading.create` (left out when the
+  projection does not know the vessel). `meta` is unchanged.
+- `openapi.json` regenerated (version only: telemetry has no `@RequirePlatformAdmin()` route).
+
 ## [0.2.0] - 2026-11-22
 
 Upgrade to `@darmawanweb/ais-its-contracts` 0.4.0 and `@darmawanweb/ais-its-nest` 0.3.0: the
@@ -44,32 +60,37 @@ connection guide only once every telemetry replica runs 0.2.0.
 - Devices of `GET /api/v2/telemetry/devices` (and `GET …/:id`, the `POST`/`PATCH` responses) carry
   `vesselName` (FLEET projection, joined by primary key, so names no longer depend on the web app
   joining `GET /vessels` page by page; `null` while the MMSI is not a live vessel), `lastReadingAt`
-  (measurement time of the newest reading stored as the device's: new or an exact repeat, never a
-  refused conflict) and `connectionState` — `inactive` (switched off), `never` (no reading yet),
-  `online` (newest reading at most `activeWindowMin` old: the vessel telemetry "active" rule,
-  `fuel.method_selection`), `idle` (up to `offlineAfterMin`), `offline` — with both thresholds in
-  every item (`activeWindowMin` = `TELEMETRY_ACTIVE_WINDOW_MIN`, `offlineAfterMin` = the new
-  `TELEMETRY_DEVICE_OFFLINE_AFTER_MIN`, default 1440 = 24 h, at least the active window), replacing
-  the web app's fixed client thresholds (15 min / 24 h on `lastSeenAt`).
+  (measurement time of the newest reading stored as the device's on its current vessel: new or an
+  exact repeat, never a refused conflict; a move to another vessel clears it, so an online device
+  always means active telemetry of its vessel) and `connectionState` — `inactive` (switched off),
+  `never` (no reading on its current vessel yet), `online` (newest reading at most
+  `activeWindowMin` old: the vessel telemetry "active" rule, `fuel.method_selection`), `idle` (up
+  to `offlineAfterMin`), `offline` — with both thresholds in every item (`activeWindowMin` =
+  `TELEMETRY_ACTIVE_WINDOW_MIN`, `offlineAfterMin` = the new `TELEMETRY_DEVICE_OFFLINE_AFTER_MIN`,
+  default 1440 = 24 h, at least the active window), replacing the web app's fixed client thresholds
+  (15 min / 24 h on `lastSeenAt`).
 - `devices.last_reading_at` (migration `0003_device_last_reading`, no-transaction and idempotent:
   `ADD COLUMN IF NOT EXISTS`, backfill of rows still `NULL` from each device's newest reading on its
   current vessel, read backwards on the `(mmsi, time)` primary key). Both ingestion paths write it
   with `last_seen_at` in one statement, when either advances by more than a minute (about once a
-  minute for a device reporting in real time), never backwards (`GREATEST`).
+  minute for a device reporting in real time), never backwards (`GREATEST`), and only while the
+  device is still on the vessel the batch was stored on; `PATCH /devices/:id` with another `mmsi`
+  clears it in the same statement as the move (`last_seen_at` is kept).
 - `GET /api/v2/telemetry/devices/:id/connection` (`device:manage`, tenant-private like the device):
   how an `mqtt` device connects and publishes — `brokerUrl`, `host`, `port`, `tls` from the new
   `TELEMETRY_MQTT_URL` (`mqtt://host[:port]` default port 1883, `mqtts://` TLS default 8883; no
-  credentials or path accepted; default `mqtt://localhost:1883`, the development broker, with a
-  startup warning in production), `protocolVersion` `3.1.1` (the NATS MQTT gateway), the device's
+  credentials, path or port 0 accepted, the host ASCII — an internationalized name in punycode, as
+  `mqtt:` URLs get no IDNA processing; default `mqtt://localhost:1883`, the development broker, with
+  a startup warning in production), `protocolVersion` `3.1.1` (the NATS MQTT gateway), the device's
   `topic`, `qos` 1, and `authentication` / `username` from the new `TELEMETRY_MQTT_AUTH` (`none`:
   any client, `username` `null`; `password`, the production default: the device's own broker user,
   named by its id). `http` devices answer `409 DEVICE_NOT_MQTT`. No password is issued, stored or
   returned (requested with the connection details, not implemented): the broker authenticates MQTT
-  clients against its own users, not against this service, so a password generated here would not
-  be checked (the development broker accepts any client); making the service the authenticator (a
-  NATS auth callout) would put it in the broker's connect path with the account signing key — a
-  platform decision (spec §3, §7.3, `infra/nats`) — and machine credentials are the auth service's
-  domain (spec §8.1, §13.1). The platform operator provisions each device's broker user and password
+  clients against its own users, not against this service, so a password generated here would not be
+  checked (the development broker accepts any client); making the service the authenticator (a NATS
+  auth callout) would put it in the broker's connect path with the account signing key — a platform
+  decision (spec §3, §7.3, `infra/nats`) — and machine credentials are the auth service's domain
+  (spec §8.1, §13.1). The platform operator provisions each device's broker user and password
   (README, _MQTT connection of a device_).
 - Methodology: `telemetry.reading_validation` (catalogued in contracts 0.4.0) tagged on
   `readingViolations`, `batchViolations`, `repeatViolations` and `compareWithStored` and listed in
@@ -79,9 +100,14 @@ connection guide only once every telemetry replica runs 0.2.0.
   round trip on the kit's MQTT-enabled test NATS, also with exactly the details of
   `GET /devices/:id/connection`; newest-first pages; the CSV export (values, buckets, empty range,
   headers, CORS, problem details); the devices of a vessel (tenancy, permissions, no credentials);
-  vessel names, `lastReadingAt` on both ingestion paths and every `connectionState`; the connection
-  endpoint (`409`, `404`, `403`, `400`); the `0003` backfill retried without overwriting values;
-  path parameter errors; the catalogued methodology.
+  vessel names, `lastReadingAt` on both ingestion paths and every `connectionState`, a reporting
+  device moved to another vessel (`never` there; a batch of its previous vessel in flight refreshes
+  only `lastSeenAt`); the connection endpoint (`409`, `404`, `403`, `400`); the `0003` backfill
+  retried without overwriting values; path parameter errors; the catalogued methodology; the manual
+  aggregate refresh of the tests (`test/support/aggregates.ts`) pauses the refresh policies and
+  waits out a run in progress (kit `refreshContinuousAggregate`) instead of failing with `55P03`
+  ("due to a concurrent refresh", a policy run overlapping it), against a refresh window registered
+  in the TimescaleDB catalog.
 
 ### Changed
 
@@ -185,6 +211,7 @@ connection guide only once every telemetry replica runs 0.2.0.
 - Readings are immutable and idempotent; the legacy update/delete endpoints have no v2 equivalent
   (see the README, legacy parity notes).
 
-[Unreleased]: https://github.com/DarmawanWeb/ais-its-telemetry-service/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/DarmawanWeb/ais-its-telemetry-service/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/DarmawanWeb/ais-its-telemetry-service/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/DarmawanWeb/ais-its-telemetry-service/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/DarmawanWeb/ais-its-telemetry-service/releases/tag/v0.1.0

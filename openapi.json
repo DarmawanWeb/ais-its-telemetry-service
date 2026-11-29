@@ -967,7 +967,7 @@
   "info": {
     "title": "AIS Maritime Intelligence — AIS ITS Telemetry Service",
     "description": "Fuel consumption telemetry: readings ingest over REST and MQTT, device registry, queries and status; publishes fuel.reading.recorded.v1",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "contact": {}
   },
   "tags": [
@@ -1250,7 +1250,7 @@
             "type": "string",
             "format": "date-time",
             "nullable": true,
-            "description": "Measurement time of the newest reading stored as the device’s (minute resolution, written with lastSeenAt; never moves back)"
+            "description": "Measurement time of the newest reading stored as the device’s on its current vessel (minute resolution, written with lastSeenAt; never moves back; null again after a move to another vessel, until the first reading there)"
           },
           "connectionState": {
             "type": "string",
@@ -1261,7 +1261,7 @@
               "never",
               "inactive"
             ],
-            "description": "inactive: switched off (readings refused); never: no reading yet; online: newest reading at most activeWindowMin old (the vessel telemetry \"active\" rule, method fuel.method_selection); idle: older, up to offlineAfterMin; offline: older than offlineAfterMin"
+            "description": "inactive: switched off (readings refused); never: no reading on its current vessel yet; online: newest reading at most activeWindowMin old (the vessel telemetry \"active\" rule, method fuel.method_selection: its vessel’s telemetry is active); idle: older, up to offlineAfterMin; offline: older than offlineAfterMin"
           },
           "activeWindowMin": {
             "type": "number",

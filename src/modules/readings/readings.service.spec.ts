@@ -179,6 +179,11 @@ describe('ReadingsService', () => {
         targetType: 'vessel',
         orgId: ORG,
         meta: { mmsi: 525005223, readings: 2, source: 'manual' },
+        // The vessel's name as the projection knows it (labels.targetLabel).
+        labels: { targetLabel: 'Vessel 525005223' },
+      });
+      expect(record.mock.calls[1]?.[0].labels).toEqual({
+        targetLabel: 'Vessel 525005224',
       });
     });
 
@@ -227,9 +232,10 @@ describe('ReadingsService', () => {
         source: 'device',
         deviceId: device().id,
       });
-      // Received now; the newest reading the store holds for the device: 09:15.
+      // Received now; the newest reading the store holds for the device:
+      // 09:15, stored on its vessel (lastReadingAt only while it stays there).
       expect(markSeen).toHaveBeenCalledWith(
-        device().id,
+        expect.objectContaining({ id: device().id, mmsi: 525005223 }),
         NOW,
         reading(525005223, 15).time,
       );

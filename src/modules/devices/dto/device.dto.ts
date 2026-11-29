@@ -77,15 +77,17 @@ export class DeviceDto {
     format: 'date-time',
     nullable: true,
     description:
-      'Measurement time of the newest reading stored as the device’s (minute resolution, written with lastSeenAt; never moves back)',
+      'Measurement time of the newest reading stored as the device’s on its current vessel (minute resolution, written with lastSeenAt; never moves back; ' +
+      'null again after a move to another vessel, until the first reading there)',
   })
   readonly lastReadingAt: string | null;
 
   @ApiProperty({
     enum: DEVICE_CONNECTION_STATES,
     description:
-      'inactive: switched off (readings refused); never: no reading yet; online: newest reading at most activeWindowMin old ' +
-      '(the vessel telemetry "active" rule, method fuel.method_selection); idle: older, up to offlineAfterMin; offline: older than offlineAfterMin',
+      'inactive: switched off (readings refused); never: no reading on its current vessel yet; online: newest reading at most activeWindowMin old ' +
+      '(the vessel telemetry "active" rule, method fuel.method_selection: its vessel’s telemetry is active); idle: older, up to offlineAfterMin; ' +
+      'offline: older than offlineAfterMin',
   })
   readonly connectionState: DeviceConnectionState;
 

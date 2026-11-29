@@ -13,6 +13,22 @@ function load(env: Record<string, string> = {}) {
   });
 }
 
+/**
+ * The problems `loadConfig` reports for `TELEMETRY_MQTT_URL=url` next to an
+ * invalid `PORT`, sorted (`PORT` first): the report lists every variable.
+ */
+function problems(url: string): string[] {
+  try {
+    load({ TELEMETRY_MQTT_URL: url, PORT: 'eighty' });
+  } catch (error) {
+    if (!(error instanceof ConfigValidationError)) throw error;
+    return error.issues
+      .map((issue) => `${issue.variable}: ${issue.message}`)
+      .sort();
+  }
+  throw new Error(`PORT=eighty was accepted with ${url}`);
+}
+
 describe('configSchema', () => {
   it('applies the service defaults (spec §3, §4, §6)', () => {
     const config = load();
@@ -128,6 +144,57 @@ describe('configSchema', () => {
     expect(() => load({ TELEMETRY_MQTT_AUTH: 'jwt' })).toThrow(
       ConfigValidationError,
     );
+  });
+
+  it('reports a broker URL that is no URL like any other invalid variable', () => {
+    // The refinements run after the URL check failed: they must not throw,
+    // the report lists every invalid variable.
+    for (const url of [
+      'localhost',
+      'broker.example.org',
+      'mqtt://host:65536',
+      'mqtt://exa mple.org',
+      'mqtt://[::1',
+    ]) {
+      expect(
+        () => configSchema.safeParse({ TELEMETRY_MQTT_URL: url }),
+        url,
+      ).not.toThrow();
+      expect(problems(url), url).toEqual([
+        expect.stringMatching(/^PORT: /),
+        'TELEMETRY_MQTT_URL: Invalid URL',
+      ]);
+    }
+  });
+
+  it('refuses broker URLs devices cannot connect to: port 0, a host that is not ASCII', () => {
+    expect(problems('mqtt://host:0')).toEqual([
+      expect.stringMatching(/^PORT: /),
+      expect.stringMatching(/^TELEMETRY_MQTT_URL: .*port 1–65535/),
+    ]);
+    // mqtt: is no special scheme of the URL standard: a non-ASCII host is
+    // percent-encoded (b%C3%BCcher.example), never converted to punycode.
+    for (const url of [
+      'mqtt://bücher.example:1883',
+      'mqtts://b%C3%BCcher.example',
+    ]) {
+      expect(problems(url), url).toEqual([
+        expect.stringMatching(/^PORT: /),
+        expect.stringMatching(/^TELEMETRY_MQTT_URL: .*punycode/),
+      ]);
+    }
+    // Its punycode form, IP addresses and names with `_` (compose services) are fine.
+    for (const url of [
+      'mqtt://xn--bcher-kva.example:1883',
+      'mqtt://10.0.0.5:1883',
+      'mqtt://[2001:db8::1]:8883',
+      'mqtt://nats_mqtt:1883',
+      'mqtts://mqtt.example.org:65535',
+    ]) {
+      expect(load({ TELEMETRY_MQTT_URL: url }).TELEMETRY_MQTT_URL, url).toBe(
+        url,
+      );
+    }
   });
 
   it('refuses invalid values', () => {

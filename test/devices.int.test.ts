@@ -4,6 +4,7 @@ import { parseEnvelope, subjects } from '@darmawanweb/ais-its-contracts/events';
 import { NatsClient } from '@darmawanweb/ais-its-nest/nats';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { DevicesRepository } from '../src/modules/devices/devices.repository.js';
 import {
   newOrgId,
   startTestService,
@@ -513,6 +514,104 @@ describe('device registry /telemetry/devices (device:manage)', () => {
     });
   });
 
+  it('counts the readings of the current vessel only: a move makes a reporting device never until it reports there', async () => {
+    const [from, to] = uniqueMmsis(2) as [number, number];
+    await service.publishVessel({ mmsi: from, orgId: orgA, name: 'KM Asal' });
+    await service.publishVessel({ mmsi: to, orgId: orgA, name: 'KM Tujuan' });
+    const now = Math.floor(Date.now() / 1000) * 1000;
+    const minutesAgo = (minutes: number) =>
+      new Date(now - minutes * 60_000).toISOString();
+    const key = service.apiKey(orgA);
+    const device = await create({
+      mmsi: from,
+      name: 'Moving gateway',
+      kind: 'http',
+      apiKeyId: key.keyId,
+    });
+    const report = async (mmsi: number, age: number) => {
+      const posted = await service.app.inject({
+        method: 'POST',
+        url: '/api/v2/telemetry/readings',
+        headers: key.headers,
+        payload: [
+          { mmsi, time: minutesAgo(age), fuelMeTon: 0.1, fuelAeTon: 0.01 },
+        ],
+      });
+      expect(posted.statusCode, posted.body).toBe(202);
+    };
+    const vesselStatus = async (mmsi: number) => {
+      const response = await service.app.inject({
+        method: 'GET',
+        url: `/api/v2/telemetry/vessels/${mmsi}/status`,
+        headers: adminA,
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json<{ active: boolean; lastReadingAt: string | null }>();
+    };
+    const get = async () =>
+      (await request('GET', `/${device.id}`, adminA)).json<DeviceBody>();
+
+    await report(from, 1);
+    const reporting = await get();
+    expect(reporting).toMatchObject({
+      lastReadingAt: minutesAgo(1),
+      connectionState: 'online',
+    });
+    expect(reporting.lastSeenAt).not.toBeNull();
+
+    // A change that keeps the vessel keeps the newest reading.
+    const renamed = await request('PATCH', `/${device.id}`, adminA, {
+      mmsi: from,
+      name: 'Moved gateway',
+    });
+    expect(renamed.json()).toMatchObject({
+      lastReadingAt: minutesAgo(1),
+      connectionState: 'online',
+    });
+
+    // The move clears it in the same statement: the readings stay on the
+    // previous vessel, the new one has no telemetry, and an online device
+    // always means active telemetry of its vessel.
+    const moved = await request('PATCH', `/${device.id}`, adminA, { mmsi: to });
+    expect(moved.statusCode, moved.body).toBe(200);
+    expect(moved.json()).toMatchObject({
+      mmsi: to,
+      vesselName: 'KM Tujuan',
+      lastSeenAt: reporting.lastSeenAt,
+      lastReadingAt: null,
+      connectionState: 'never',
+    });
+    expect(await vesselStatus(to)).toMatchObject({
+      active: false,
+      lastReadingAt: null,
+    });
+    expect(await vesselStatus(from)).toMatchObject({ active: true });
+
+    // A batch received before the move but marked after it (its readings are
+    // on the previous vessel) refreshes the receipt only.
+    const seenAt = new Date(now + 5 * 60_000);
+    await service.app
+      .get(DevicesRepository)
+      .markSeen({ id: device.id, mmsi: from }, seenAt, new Date(now));
+    expect(await get()).toMatchObject({
+      lastSeenAt: seenAt.toISOString(),
+      lastReadingAt: null,
+      connectionState: 'never',
+    });
+
+    // Its first reading on the new vessel counts.
+    await report(to, 2);
+    expect(await get()).toMatchObject({
+      mmsi: to,
+      lastReadingAt: minutesAgo(2),
+      connectionState: 'online',
+    });
+    expect(await vesselStatus(to)).toMatchObject({
+      active: true,
+      lastReadingAt: minutesAgo(2),
+    });
+  });
+
   it('describes the MQTT connection of an mqtt device, never a secret', async () => {
     const meter = await create({
       mmsi: vesselA1,
@@ -676,18 +775,32 @@ describe('device registry /telemetry/devices (device:manage)', () => {
       name: 'Audited meter',
       kind: 'mqtt',
     });
+    const { manager } = await service.app.get(NatsClient).ready();
+    const lastAudit = async () => {
+      const stored = await manager.streams.getMessage('AUDIT', {
+        last_by_subj: subjects.audit('telemetry'),
+      });
+      const parsed = parseEnvelope(stored?.data ?? new Uint8Array());
+      expect(parsed.success).toBe(true);
+      return parsed.success ? parsed.envelope.data : undefined;
+    };
+    // Each record names the device as its change left it (labels.targetLabel).
+    expect(await lastAudit()).toMatchObject({
+      action: 'device.create',
+      labels: { targetLabel: 'Audited meter' },
+    });
+    const renamed = await request('PATCH', `/${device.id}`, adminA, {
+      name: 'Audited meter (renamed)',
+    });
+    expect(renamed.statusCode, renamed.body).toBe(200);
+    expect(await lastAudit()).toMatchObject({
+      action: 'device.update',
+      labels: { targetLabel: 'Audited meter (renamed)' },
+    });
     expect((await request('DELETE', `/${device.id}`, adminA)).statusCode).toBe(
       204,
     );
-
-    const { manager } = await service.app.get(NatsClient).ready();
-    const stored = await manager.streams.getMessage('AUDIT', {
-      last_by_subj: subjects.audit('telemetry'),
-    });
-    const parsed = parseEnvelope(stored?.data ?? new Uint8Array());
-    expect(parsed.success).toBe(true);
-    if (!parsed.success) return;
-    expect(parsed.envelope.data).toMatchObject({
+    expect(await lastAudit()).toMatchObject({
       action: 'device.delete',
       actorType: 'user',
       actorId: adminAId,
@@ -695,6 +808,7 @@ describe('device registry /telemetry/devices (device:manage)', () => {
       targetType: 'device',
       targetId: device.id,
       meta: { mmsi: vesselA2 },
+      labels: { targetLabel: 'Audited meter (renamed)' },
     });
   });
 });
