@@ -1,6 +1,6 @@
 {
   "name": "ais-its-telemetry-service",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Fuel consumption telemetry: readings ingest over REST and MQTT, device registry, queries and status; publishes fuel.reading.recorded.v1",
   "displayName": "AIS ITS Telemetry Service",
@@ -35,8 +35,8 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@darmawanweb/ais-its-contracts": "^0.4.0",
-    "@darmawanweb/ais-its-nest": "^0.3.0",
+    "@darmawanweb/ais-its-contracts": "^0.4.2",
+    "@darmawanweb/ais-its-nest": "^0.3.2",
     "@nestjs/common": "^12.5.1",
     "@nestjs/core": "^12.5.1",
     "@nestjs/platform-fastify": "^12.5.1",

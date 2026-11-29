@@ -459,6 +459,10 @@ export class ReadingsService {
             targetId: vessel?.vesselId ?? null,
             orgId: vessel?.orgId ?? null,
             meta: { mmsi, readings: count, source },
+            // The vessel's name where the projection knows it.
+            ...(vessel === undefined
+              ? {}
+              : { labels: { targetLabel: vessel.name } }),
           },
           principal,
           request,

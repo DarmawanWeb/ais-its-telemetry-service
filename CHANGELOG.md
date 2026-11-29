@@ -6,6 +6,35 @@ All notable changes to `ais-its-telemetry-service` are documented in this file. 
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-29
+
+Patch release: `@darmawanweb/ais-its-contracts` 0.4.1 and `@darmawanweb/ais-its-nest` 0.3.1 (kit
+UPGRADING 0.3.0 -> 0.3.1). No migration, no API change; 0.2.0 and 0.2.1 replicas can run side by
+side.
+
+### Added
+
+- `LICENSE` (Private License, as the other AIS Maritime Intelligence repositories) and a
+  _License_ section in the README.
+
+### Changed
+
+- Dependencies: contracts `^0.4.1`, kit `^0.3.1` (the lockfile moves both; one copy of contracts).
+- NATS credentials (kit `^0.3.2` with contracts `^0.4.2`, kit UPGRADING 0.3.1 -> 0.3.2; one copy
+  of each in the lockfile): `NATS_USER` + `NATS_PASSWORD`, `NATS_TOKEN`, `NATS_CREDS_FILE` or
+  `NATS_NKEY_SEED`, and `NATS_TLS_CA_FILE` for a private CA (README _Configuration_,
+  `.env.example`). The startup line names the method; a production instance without credentials
+  logs a warning at connect (`NATS_ALLOW_ANONYMOUS=true` for a bus protected otherwise). No code
+  change.
+- `Dockerfile`: the `node:24-alpine` base image is pinned by digest (Dependabot's `docker`
+  updates move it).
+- Audit records name their target in `labels.targetLabel` (contracts 0.4.1), so the central audit
+  log keeps the name across later renames and deletions: the device name as the change left it for
+  `device.create` / `.update` (the new name after a rename) / `.delete` (the deleted device's name),
+  and the vessel name of the `FLEET` projection for `fuel_reading.create` (left out when the
+  projection does not know the vessel). `meta` is unchanged.
+- `openapi.json` regenerated (version only: telemetry has no `@RequirePlatformAdmin()` route).
+
 ## [0.2.0] - 2026-11-22
 
 Upgrade to `@darmawanweb/ais-its-contracts` 0.4.0 and `@darmawanweb/ais-its-nest` 0.3.0: the
@@ -195,6 +224,7 @@ connection guide only once every telemetry replica runs 0.2.0.
 - Readings are immutable and idempotent; the legacy update/delete endpoints have no v2 equivalent
   (see the README, legacy parity notes).
 
-[Unreleased]: https://github.com/DarmawanWeb/ais-its-telemetry-service/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/DarmawanWeb/ais-its-telemetry-service/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/DarmawanWeb/ais-its-telemetry-service/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/DarmawanWeb/ais-its-telemetry-service/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/DarmawanWeb/ais-its-telemetry-service/releases/tag/v0.1.0

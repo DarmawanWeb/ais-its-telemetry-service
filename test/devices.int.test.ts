@@ -775,18 +775,32 @@ describe('device registry /telemetry/devices (device:manage)', () => {
       name: 'Audited meter',
       kind: 'mqtt',
     });
+    const { manager } = await service.app.get(NatsClient).ready();
+    const lastAudit = async () => {
+      const stored = await manager.streams.getMessage('AUDIT', {
+        last_by_subj: subjects.audit('telemetry'),
+      });
+      const parsed = parseEnvelope(stored?.data ?? new Uint8Array());
+      expect(parsed.success).toBe(true);
+      return parsed.success ? parsed.envelope.data : undefined;
+    };
+    // Each record names the device as its change left it (labels.targetLabel).
+    expect(await lastAudit()).toMatchObject({
+      action: 'device.create',
+      labels: { targetLabel: 'Audited meter' },
+    });
+    const renamed = await request('PATCH', `/${device.id}`, adminA, {
+      name: 'Audited meter (renamed)',
+    });
+    expect(renamed.statusCode, renamed.body).toBe(200);
+    expect(await lastAudit()).toMatchObject({
+      action: 'device.update',
+      labels: { targetLabel: 'Audited meter (renamed)' },
+    });
     expect((await request('DELETE', `/${device.id}`, adminA)).statusCode).toBe(
       204,
     );
-
-    const { manager } = await service.app.get(NatsClient).ready();
-    const stored = await manager.streams.getMessage('AUDIT', {
-      last_by_subj: subjects.audit('telemetry'),
-    });
-    const parsed = parseEnvelope(stored?.data ?? new Uint8Array());
-    expect(parsed.success).toBe(true);
-    if (!parsed.success) return;
-    expect(parsed.envelope.data).toMatchObject({
+    expect(await lastAudit()).toMatchObject({
       action: 'device.delete',
       actorType: 'user',
       actorId: adminAId,
@@ -794,6 +808,7 @@ describe('device registry /telemetry/devices (device:manage)', () => {
       targetType: 'device',
       targetId: device.id,
       meta: { mmsi: vesselA2 },
+      labels: { targetLabel: 'Audited meter (renamed)' },
     });
   });
 });

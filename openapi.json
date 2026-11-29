@@ -967,7 +967,7 @@
   "info": {
     "title": "AIS Maritime Intelligence — AIS ITS Telemetry Service",
     "description": "Fuel consumption telemetry: readings ingest over REST and MQTT, device registry, queries and status; publishes fuel.reading.recorded.v1",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "contact": {}
   },
   "tags": [

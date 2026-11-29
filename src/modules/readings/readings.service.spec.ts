@@ -179,6 +179,11 @@ describe('ReadingsService', () => {
         targetType: 'vessel',
         orgId: ORG,
         meta: { mmsi: 525005223, readings: 2, source: 'manual' },
+        // The vessel's name as the projection knows it (labels.targetLabel).
+        labels: { targetLabel: 'Vessel 525005223' },
+      });
+      expect(record.mock.calls[1]?.[0].labels).toEqual({
+        targetLabel: 'Vessel 525005224',
       });
     });
 
